@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+BUILD_DIR="$ROOT_DIR/build"
+CLEAN_SCRIPT="$SCRIPT_DIR/clean"
+SUBMIT_SCRIPT="$SCRIPT_DIR/submit_genoa.sh"
+
+# Number of submitted jobs in the chain by default
+Njobs=1
+
+# Parallel jobs for compilation by default
+BUILD_JOBS=8
+
+RUN_CLEAN=0
+RUN_CONFIG=0
+RUN_MAKE=0
+RUN_SUBMIT=0
+SELECTIVE_MODE=0
+RUN_SERIAL=0
+
+show_help() {
+    cat <<'EOF'
+Usage: ./script_run_adastra [options]
+
+Step options:
+  --clean            Run clean step
+  --config           Run CMake configure step
+  --make             Run build step
+  --submit           Submit jobs with sbatch
+
+Parameters:
+  --jobs N           Number of chained submitted jobs (default: 1)
+  --build-jobs N     Number of build threads for compilation (default: 8)
+  --serial           Configure a serial build for a mono GPU execution (default: parallel)
+  -h, --help         Show this help
+
+Default behavior (no step options): run clean + config + make + submit.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --clean) RUN_CLEAN=1; SELECTIVE_MODE=1 ;;
+        --config) RUN_CONFIG=1; SELECTIVE_MODE=1 ;;
+        --make) RUN_MAKE=1; SELECTIVE_MODE=1 ;;
+        --submit) RUN_SUBMIT=1; SELECTIVE_MODE=1 ;;
+        --jobs)
+            shift
+            Njobs="$1"
+            ;;
+        --build-jobs)
+            shift
+            BUILD_JOBS="$1"
+            ;;
+        --serial)
+            RUN_SERIAL=1
+            ;;
+        -h|--help)
+            show_help
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1"
+            show_help
+            exit 1
+            ;;
+    esac
+    shift
+done
+
+if [[ "$SELECTIVE_MODE" -eq 0 ]]; then
+    RUN_CLEAN=1
+    RUN_CONFIG=1
+    RUN_MAKE=1
+    RUN_SUBMIT=1
+fi
+
+# Clean step
+if [[ "$RUN_CLEAN" -eq 1 ]]; then
+    "$CLEAN_SCRIPT"
+fi
+
+# Config step
+if [[ "$RUN_CONFIG" -eq 1 ]]; then
+    CMAKE_ARGS=(-S "$ROOT_DIR" -B "$BUILD_DIR")
+    if [[ "$RUN_SERIAL" -eq 0 ]]; then
+        CMAKE_ARGS+=(-DZeltron_MPI=ON)
+    fi
+    cmake "${CMAKE_ARGS[@]}"
+fi
+
+# Make step
+if [[ "$RUN_MAKE" -eq 1 ]]; then
+    cmake --build "$BUILD_DIR" -j "$BUILD_JOBS"
+fi
+
+# Submit step
+if [[ "$RUN_SUBMIT" -eq 1 ]]; then
+    
+    # Submit the first job
+    PREV_JOBID=$(sbatch --parsable "$SUBMIT_SCRIPT")
+    echo "Job ${PREV_JOBID} submitted"
+
+    # Submit more jobs with a dependency
+    for i in $(seq 2 "$Njobs"); do
+	PREV_JOBID=$(sbatch --parsable --dependency=afterany:"$PREV_JOBID" "$SUBMIT_SCRIPT")
+	echo "Job ${PREV_JOBID} submitted (with dependency)"
+    done
+fi

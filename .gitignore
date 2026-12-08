@@ -1,0 +1,20 @@
+*~
+
+# generated build files
+/build
+/src/git_version.hpp
+
+# generated data files
+/run/data
+/run/checkpoints
+/run/snapshots
+
+# generated plot files
+/plot/read_params.pyc
+/plot/__pycache__
+
+# generated IDE files
+.vscode
+
+# generated doc files
+/doc/_build

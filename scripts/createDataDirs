@@ -1,0 +1,12 @@
+mkdir data
+mkdir data/fields
+mkdir data/currents
+mkdir data/densities
+mkdir data/fluxes
+mkdir data/pressures
+mkdir data/spectra
+mkdir data/divergences
+mkdir data/particles
+mkdir checkpoints
+mkdir checkpoints/fields
+mkdir checkpoints/particles

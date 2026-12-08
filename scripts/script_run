@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+BUILD_DIR="$ROOT_DIR/build"
+BINARY="$BUILD_DIR/zeltron"
+
+RUN_CLEAN=0
+RUN_CONFIG=0
+RUN_MAKE=0
+RUN_EXE=0
+SELECTIVE_MODE=0
+
+WITH_MPI=0
+WITH_CUDA=0
+WITH_HIP=0
+WITH_OPENMP=0
+
+# Number of MPI processes by default (if MPI is enabled)
+NP=8
+
+# Number of build jobs by default for compilation
+JOBS=8
+
+show_help() {
+	cat <<'EOF'
+Usage: ./script_run [options]
+
+Step options:
+  --clean            Run clean step
+  --config           Run CMake configure step
+  --make             Run build step
+  --exe              Run execution step
+
+Build/runtime options:
+  --mpi              Enable MPI build and run with mpirun
+  --cuda             Enable CUDA backend
+  --hip              Enable HIP backend
+  --openmp           Enable OpenMP backend
+  -n, --np N         Number of MPI processes (default: 8)
+  -j, --jobs N       Number of build jobs (default: 8)
+  -h, --help         Show this help
+
+Default behavior (no step options): run clean + config + make + exe.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+		--clean) RUN_CLEAN=1; SELECTIVE_MODE=1 ;;
+		--config) RUN_CONFIG=1; SELECTIVE_MODE=1 ;;
+		--make) RUN_MAKE=1; SELECTIVE_MODE=1 ;;
+		--exe) RUN_EXE=1; SELECTIVE_MODE=1 ;;
+		--mpi) WITH_MPI=1 ;;
+		--cuda) WITH_CUDA=1 ;;
+		--hip) WITH_HIP=1 ;;
+		--openmp) WITH_OPENMP=1 ;;
+		-n|--np)
+			shift
+			NP="$1"
+			;;
+		-j|--jobs)
+			shift
+			JOBS="$1"
+			;;
+		-h|--help)
+			show_help
+			exit 0
+			;;
+		*)
+			echo "Unknown option: $1"
+			show_help
+			exit 1
+			;;
+	esac
+	shift
+done
+
+if [[ "$SELECTIVE_MODE" -eq 0 ]]; then
+	RUN_CLEAN=1
+	RUN_CONFIG=1
+	RUN_MAKE=1
+	RUN_EXE=1
+fi
+
+if [[ "$WITH_CUDA" -eq 1 && "$WITH_HIP" -eq 1 ]]; then
+	echo "Error: --cuda and --hip cannot be enabled together."
+	exit 1
+fi
+
+if [[ "$RUN_CLEAN" -eq 1 ]]; then
+	"$SCRIPT_DIR/clean"
+fi
+
+CMAKE_ARGS=( -S "$ROOT_DIR" -B "$BUILD_DIR" )
+
+if [[ "$WITH_MPI" -eq 1 ]]; then
+	CMAKE_ARGS+=( -DZeltron_MPI=ON )
+fi
+if [[ "$WITH_CUDA" -eq 1 ]]; then
+	CMAKE_ARGS+=( -DKokkos_ENABLE_CUDA=ON )
+fi
+if [[ "$WITH_HIP" -eq 1 ]]; then
+	CMAKE_ARGS+=( -DKokkos_ENABLE_HIP=ON )
+fi
+if [[ "$WITH_OPENMP" -eq 1 ]]; then
+	CMAKE_ARGS+=( -DKokkos_ENABLE_OPENMP=ON )
+fi
+
+if [[ "$RUN_CONFIG" -eq 1 ]]; then
+	cmake "${CMAKE_ARGS[@]}"
+fi
+
+if [[ "$RUN_MAKE" -eq 1 ]]; then
+	cmake --build "$BUILD_DIR" -j "$JOBS"
+fi
+
+if [[ "$RUN_EXE" -eq 1 ]]; then
+	if [[ "$WITH_MPI" -eq 1 ]]; then
+		mpirun -np "$NP" --oversubscribe "$BINARY"
+	else
+		"$BINARY"
+	fi
+fi

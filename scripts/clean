@@ -1,0 +1,6 @@
+rm -r ../build
+rm -r data
+rm -r checkpoints
+rm -r snapshots
+rm ../src/git_version.hpp
+

@@ -1,0 +1,11 @@
+pages:
+  image: python:3.12
+  stage: deploy
+  script:
+    - pip install -r doc/requirements.txt
+    - sphinx-build -b html doc public
+  artifacts:
+    paths:
+      - public
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
